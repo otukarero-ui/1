@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>REALTIME MIC CLIPPER</title>
+<style>
+body{
+  margin:0;
+  background:#111;
+  color:white;
+  font-family:system-ui,sans-serif;
+  text-align:center;
+}
+main{
+  max-width:700px;
+  margin:50px auto;
+  padding:25px;
+}
+h1{
+  font-size:32px;
+}
+button{
+  font-size:20px;
+  padding:14px 30px;
+  border:0;
+  border-radius:12px;
+  cursor:pointer;
+}
+.control{
+  margin:25px 0;
+  background:#222;
+  padding:20px;
+  border-radius:15px;
+}
+input{
+  width:80%;
+}
+.value{
+  font-size:22px;
+  font-weight:bold;
+}
+#meter{
+  height:30px;
+  background:#333;
+  border-radius:15px;
+  overflow:hidden;
+  margin-top:20px;
+}
+#level{
+  height:100%;
+  width:0%;
+  background:#00ff66;
+  transition:width .03s;
+}
+</style>
+</head>
+
+<body>
+<main>
+<h1>🎤 REALTIME MIC CLIPPER</h1>
+
+<button id="start">マイク開始</button>
+
+<div class="control">
+  <div>音割れ強度</div>
+  <input id="gain" type="range" min="1" max="30" value="8">
+  <div class="value"><span id="gainValue">8</span>x</div>
+</div>
+
+<div class="control">
+  <div>クリップ量</div>
+  <input id="clip" type="range" min="0.05" max="1" step="0.01" value="0.35">
+  <div class="value"><span id="clipValue">0.35</span></div>
+</div>
+
+<div id="meter">
+  <div id="level"></div>
+</div>
+
+<p id="status">停止中</p>
+</main>
+
+<script>
+let audioCtx;
+let source;
+let processor;
+let analyser;
+let running = false;
+
+const start = document.getElementById("start");
+const gainSlider = document.getElementById("gain");
+const clipSlider = document.getElementById("clip");
+const gainValue = document.getElementById("gainValue");
+const clipValue = document.getElementById("clipValue");
+const level = document.getElementById("level");
+const status = document.getElementById("status");
+
+gainSlider.oninput = () => {
+  gainValue.textContent = gainSlider.value;
+};
+
+clipSlider.oninput = () => {
+  clipValue.textContent = clipSlider.value;
+};
+
+start.onclick = async () => {
+
+  if(running){
+    location.reload();
+    return;
+  }
+
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio:{
+        echoCancellation:false,
+        noiseSuppression:false,
+        autoGainControl:false
+      }
+    });
+
+    audioCtx = new AudioContext();
+
+    source = audioCtx.createMediaStreamSource(stream);
+
+    processor = audioCtx.createScriptProcessor(1024,1,1);
+
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+
+    source.connect(processor);
+    processor.connect(analyser);
+    analyser.connect(audioCtx.destination);
+
+    processor.onaudioprocess = e => {
+
+      const input = e.inputBuffer.getChannelData(0);
+      const output = e.outputBuffer.getChannelData(0);
+
+      const gain = Number(gainSlider.value);
+      const clip = Number(clipSlider.value);
+
+      let peak = 0;
+
+      for(let i=0;i<input.length;i++){
+
+        let x = input[i] * gain;
+
+        peak = Math.max(peak, Math.abs(x));
+
+        // 強制クリッピング
+        if(x > clip) x = clip;
+        if(x < -clip) x = -clip;
+
+        // さらに少し荒くする
+        x = Math.round(x * 20) / 20;
+
+        output[i] = x;
+      }
+
+      const percent = Math.min(100, peak * 35);
+      level.style.width = percent + "%";
+
+      if(peak > 1){
+        level.style.background = "#ff3333";
+      }else if(peak > 0.5){
+        level.style.background = "#ffff00";
+      }else{
+        level.style.background = "#00ff66";
+      }
+    };
+
+    running = true;
+    start.textContent = "停止";
+    status.textContent = "🎤 マイク入力中！";
+
+  }catch(err){
+    status.textContent = "マイクを使用できません: " + err.message;
+  }
+};
+</script>
+</body>
+</html>
